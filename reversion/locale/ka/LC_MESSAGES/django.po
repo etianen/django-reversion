@@ -1,0 +1,154 @@
+# Georgian translation for django-reversion.
+# This file is distributed under the same license as django-reversion.
+# LevXddd, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: django-reversion\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-26 19:43+0400\n"
+"PO-Revision-Date: 2026-12-26 19:43+0400\n"
+"Last-Translator: LevXddd\n"
+"Language-Team: Georgian\n"
+"Language: ka\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+#: admin.py:88
+msgid "Initial version."
+msgstr "საწყისი ვერსია."
+
+#: admin.py:234
+#, python-format
+msgid "Reverted to previous version, saved on %(datetime)s"
+msgstr "დაბრუნებულია წინა ვერსიაზე, რომელიც შენახულია %(datetime)s-ზე"
+
+#: admin.py:242
+#, python-format
+msgid "Could not load %(object_repr)s version - not found"
+msgstr "შეუძლებელია %(object_repr)s ვერსიის ჩატვირთვა - ვერ მოიძებნა"
+
+#: admin.py:257
+#, python-format
+msgid "Recover %(name)s"
+msgstr "%(name)s-ის აღდგენა"
+
+#: admin.py:273
+#, python-format
+msgid "Revert %(name)s"
+msgstr "%(name)s-ის წინა ვერსიაზე დაბრუნება"
+
+#: admin.py:311 templates/reversion/change_list.html:7
+#: templates/reversion/recover_form.html:10
+#: templates/reversion/recover_list.html:10
+#, python-format
+msgid "Recover deleted %(name)s"
+msgstr "წაშლილი %(name)s-ის აღდგენა"
+
+#: apps.py:7
+msgid "Reversion"
+msgstr "დაბრუნება"
+
+#: models.py:38
+#, python-format
+msgid "Could not save %(object_repr)s version - missing dependency."
+msgstr "შეუძლებელია %(object_repr)s ვერსიის შენახვა - აკლია დამოკიდებულება."
+
+#: models.py:51
+msgid "date created"
+msgstr "შექმნის თარიღი"
+
+#: models.py:60
+msgid "user"
+msgstr "მომხმარებელი"
+
+#: models.py:66
+msgid "comment"
+msgstr "შენიშვნა"
+
+#: models.py:118
+msgid "revision"
+msgstr "რევიზია"
+
+#: models.py:119
+msgid "revisions"
+msgstr "რევიზიები"
+
+#: models.py:263
+#, python-format
+msgid "Could not load %(object_repr)s version - incompatible version data."
+msgstr "შეუძლებელია %(object_repr)s ვერსიის ჩატვირთვა - ვერსიის შეუთავსებელი მონაცემები"
+
+#: models.py:267
+#, python-format
+msgid "Could not load %(object_repr)s version - unknown serializer %(format)s."
+msgstr "შეუძლებელია %(object_repr)s ვერსიის ჩატვირთვა - უცნობი სერიალიზატორი %(format)s."
+
+#: models.py:323
+msgid "version"
+msgstr "ვერსია"
+
+#: models.py:324
+msgid "versions"
+msgstr "ვერსიები"
+
+#: templates/reversion/object_history.html:8
+msgid ""
+"Choose a date from the list below to revert to a previous version of this "
+"object."
+msgstr "აირჩიეთ თარიღი ქვემოთ მოცემული სიიდან, რათა დაუბრუნდეთ ამ ობიექტის წინა ვერსიას."
+
+#: templates/reversion/object_history.html:15
+#: templates/reversion/recover_list.html:23
+msgid "Date/time"
+msgstr "თარიღი/დრო"
+
+#: templates/reversion/object_history.html:16
+msgid "User"
+msgstr "მომხმარებელი"
+
+#: templates/reversion/object_history.html:17
+msgid "Action"
+msgstr "მოქმედება"
+
+#: templates/reversion/object_history.html:38
+msgid ""
+"This object doesn't have a change history. It probably wasn't added via this "
+"admin site."
+msgstr ""
+"ამ ობიექტს ცვლილებების ისტორია არ გააჩნია. სავარაუდოდ, ის ამ "
+"ადმინისტრაციული პანელის მეშვეობით არ დამატებულა."
+
+#: templates/reversion/recover_form.html:7
+#: templates/reversion/recover_list.html:7
+#: templates/reversion/revision_form.html:7
+msgid "Home"
+msgstr "მთავარი"
+
+#: templates/reversion/recover_form.html:20
+msgid "Press the save button below to recover this version of the object."
+msgstr "დააჭირეთ ქვემოთ მოცემულ შენახვის ღილაკს, რათა აღადგინოთ ობიექტის ეს ვერსია."
+
+#: templates/reversion/recover_list.html:17
+msgid ""
+"Choose a date from the list below to recover a deleted version of an object."
+msgstr "აირჩიეთ თარიღი ქვემოთ მოცემული სიიდან, რათა აღადგინოთ ობიექტის წაშლილი ვერსია."
+
+#: templates/reversion/recover_list.html:37
+msgid "There are no deleted objects to recover."
+msgstr "აღსადგენი წაშლილი ობიექტები არ არის."
+
+#: templates/reversion/revision_form.html:11
+msgid "History"
+msgstr "ისტორია"
+
+#: templates/reversion/revision_form.html:12
+#, python-format
+msgid "Revert %(verbose_name)s"
+msgstr "%(verbose_name)s-ის წინა ვერსიაზე დაბრუნება"
+
+#: templates/reversion/revision_form.html:21
+msgid "Press the save button below to revert to this version of the object."
+msgstr "დააჭირეთ ქვემოთ მოცემულ შენახვის ღილაკს, რათა დაუბრუნდეთ ობიექტის ამ ვერსიას."
