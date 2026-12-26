@@ -180,6 +180,8 @@ Registration API
     ``ignore_duplicates=False``
         If ``True``, then an additional check is performed to avoid saving duplicate versions for this model.
 
+        Pass a non-empty iterable of field names to ignore those fields when comparing versions. Their values are still saved when other fields change.
+
         Checking for duplicate revisions adds significant overhead to the process of creating a revision. Don't enable it unless you really need it!
 
     ``use_natural_foreign_keys=False``

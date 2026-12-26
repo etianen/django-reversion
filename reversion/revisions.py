@@ -162,6 +162,13 @@ def _follow_relations_recursive(obj):
     return relations
 
 
+def _comparison_fields(version, ignore_duplicates):
+    fields = version._local_field_dict
+    if ignore_duplicates is True:
+        return fields
+    return {name: value for name, value in fields.items() if name not in ignore_duplicates}
+
+
 def _add_to_revision(obj, using, model_db, explicit):
     from reversion.models import Version
     # Exit early if the object is not fully-formed.
@@ -191,11 +198,14 @@ def _add_to_revision(obj, using, model_db, explicit):
         object_repr=force_str(obj),
     )
     # If the version is a duplicate, stop now.
-    if version_options.ignore_duplicates and explicit:
+    ignore_duplicates = version_options.ignore_duplicates
+    if ignore_duplicates and explicit:
         previous_version = Version.objects.using(using).get_for_object_reference(
             obj.__class__, object_id, model_db=model_db
         ).first()
-        if previous_version and previous_version._local_field_dict == version._local_field_dict:
+        if previous_version and (
+            _comparison_fields(previous_version, ignore_duplicates) == _comparison_fields(version, ignore_duplicates)
+        ):
             return
     # Store the version.
     db_versions = _copy_db_versions(db_versions)
@@ -396,6 +406,10 @@ def register(model=None, fields=None, exclude=(), follow=(), format="json",
             model._meta.get_field(object_id_field)
             id_field = object_id_field
 
+        duplicate_check = ignore_duplicates
+        if ignore_duplicates and not isinstance(ignore_duplicates, bool):
+            duplicate_check = frozenset(opts.get_field(name).attname for name in ignore_duplicates)
+
         version_options = _VersionOptions(
             fields=tuple(
                 field_name
@@ -410,7 +424,7 @@ def register(model=None, fields=None, exclude=(), follow=(), format="json",
             follow=tuple(follow),
             format=format,
             for_concrete_model=for_concrete_model,
-            ignore_duplicates=ignore_duplicates,
+            ignore_duplicates=duplicate_check,
             use_natural_foreign_keys=use_natural_foreign_keys,
             object_id_field=id_field,
         )
