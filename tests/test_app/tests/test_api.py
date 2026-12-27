@@ -6,6 +6,7 @@ from django.db import models
 from django.db.transaction import get_connection
 from django.utils import timezone
 import reversion
+from reversion.models import Version
 from test_app.models import TestModel, TestModelRelated, TestModelThrough, TestModelParent, TestMeta
 from test_app.tests.base import TestBase, TestBaseTransaction, TestModelMixin, UserMixin
 
@@ -223,6 +224,24 @@ class CreateRevisionIgnoreDuplicatesTest(TestBase):
         with reversion.create_revision():
             obj.save()
         self.assertSingleRevision((obj,))
+
+    def testIgnoreDuplicatesExclude(self):
+        reversion.register(TestModelThrough, ignore_duplicates=True, ignore_duplicates_exclude=["test_model"])
+        with reversion.create_revision():
+            obj = TestModelThrough.objects.create(
+                test_model=TestModel.objects.create(),
+                test_model_related=TestModelRelated.objects.create(),
+            )
+        with reversion.create_revision():
+            obj.test_model = TestModel.objects.create()
+            obj.save()
+        self.assertEqual(Version.objects.get_for_object(obj).count(), 1)
+        with reversion.create_revision():
+            obj.name = "v2"
+            obj.save()
+        versions = Version.objects.get_for_object(obj)
+        self.assertEqual(versions.count(), 2)
+        self.assertEqual(versions[0].field_dict["test_model_id"], obj.test_model_id)
 
 
 class CreateRevisionInheritanceTest(TestModelMixin, TestBase):

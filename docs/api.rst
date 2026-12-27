@@ -182,6 +182,9 @@ Registration API
 
         Checking for duplicate revisions adds significant overhead to the process of creating a revision. Don't enable it unless you really need it!
 
+    ``ignore_duplicates_exclude=()``
+        An iterable of field names to leave out when checking for duplicate versions. Their values are still saved when other fields change. Only used when ``ignore_duplicates=True``.
+
     ``use_natural_foreign_keys=False``
         If ``True``, the the model will be serialized using natural keys.
 

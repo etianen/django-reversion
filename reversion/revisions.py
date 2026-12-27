@@ -20,6 +20,7 @@ _VersionOptions = namedtuple("VersionOptions", (
     "format",
     "for_concrete_model",
     "ignore_duplicates",
+    "ignore_duplicates_exclude",
     "use_natural_foreign_keys",
     "object_id_field"
 ))
@@ -162,6 +163,10 @@ def _follow_relations_recursive(obj):
     return relations
 
 
+def _comparison_fields(version, exclude):
+    return {name: value for name, value in version._local_field_dict.items() if name not in exclude}
+
+
 def _add_to_revision(obj, using, model_db, explicit):
     from reversion.models import Version
     # Exit early if the object is not fully-formed.
@@ -195,7 +200,8 @@ def _add_to_revision(obj, using, model_db, explicit):
         previous_version = Version.objects.using(using).get_for_object_reference(
             obj.__class__, object_id, model_db=model_db
         ).first()
-        if previous_version and previous_version._local_field_dict == version._local_field_dict:
+        exclude = version_options.ignore_duplicates_exclude
+        if previous_version and _comparison_fields(previous_version, exclude) == _comparison_fields(version, exclude):
             return
     # Store the version.
     db_versions = _copy_db_versions(db_versions)
@@ -381,7 +387,8 @@ def _get_senders_and_signals(model):
 
 
 def register(model=None, fields=None, exclude=(), follow=(), format="json",
-             for_concrete_model=True, ignore_duplicates=False, use_natural_foreign_keys=False, object_id_field=None):
+             for_concrete_model=True, ignore_duplicates=False, use_natural_foreign_keys=False, object_id_field=None,
+             ignore_duplicates_exclude=()):
     def register(model):
         # Prevent multiple registration.
         if is_registered(model):
@@ -411,6 +418,9 @@ def register(model=None, fields=None, exclude=(), follow=(), format="json",
             format=format,
             for_concrete_model=for_concrete_model,
             ignore_duplicates=ignore_duplicates,
+            ignore_duplicates_exclude=frozenset(
+                opts.get_field(field_name).attname for field_name in ignore_duplicates_exclude
+            ),
             use_natural_foreign_keys=use_natural_foreign_keys,
             object_id_field=id_field,
         )
