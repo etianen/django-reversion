@@ -202,6 +202,10 @@ class VersionAdmin(admin.ModelAdmin):
         elif not self.has_view_or_change_permission(request, obj):
             raise PermissionDenied
 
+        # An object which get_queryset() hides can't be changed in the admin, so it can't be reverted either.
+        if obj is not None and self.get_object(request, str(obj.pk)) is None:
+            return self._get_obj_does_not_exist_redirect(request, self.opts, str(version.object_id))
+
         # Determine whether to mute signals based on request method
         if request.method == "POST":
             # POST is the only method that can save the revert, so allow signals to fire normally
@@ -226,6 +230,12 @@ class VersionAdmin(admin.ModelAdmin):
                             **{opts.object_id_field: version.object_id},
                         )
                         obj_pk = str(obj.pk)
+                    # changeform_view redirects if get_queryset() hides the reverted (or recovered) object. On
+                    # POST that redirect would be taken for a saved form, and the revert would be committed.
+                    if self.get_object(request, obj_pk) is None:
+                        raise RevertError(_("Could not load %(object_repr)s version - not found") % {
+                            "object_repr": version.object_id,
+                        })
                     response = self.changeform_view(
                         request, quote(obj_pk), request.path, extra_context
                     )
