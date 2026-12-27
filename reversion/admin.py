@@ -8,6 +8,7 @@ from django.contrib.contenttypes.fields import GenericRelation
 from django.core.exceptions import PermissionDenied, ImproperlyConfigured
 from django.db import models, transaction, connections
 from django.db.models.signals import pre_save, post_save, pre_delete, post_delete, m2m_changed
+from django.http import Http404
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse, re_path
 from django.utils.encoding import force_str
@@ -186,11 +187,16 @@ class VersionAdmin(admin.ModelAdmin):
 
         # Check permissions against the object as it currently exists, before reverting. Reverting fires
         # signals on POST, and changeform_view would otherwise only check permissions against the reverted state.
+        # The object is loaded with get_object(), as changeform_view does, so that get_queryset() is respected.
         opts = _get_options(version._model)
-        obj = version._model._default_manager.using(version.db).filter(
-            **{opts.object_id_field: version.object_id}
-        ).first()
+        obj = self.get_object(request, version.object_id, opts.object_id_field)
         if obj is None:
+            # An object that exists, but which get_queryset() hides, can't be changed in the admin, so it can't
+            # be reverted either.
+            if version._model._default_manager.using(version.db).filter(
+                **{opts.object_id_field: version.object_id}
+            ).exists():
+                raise Http404
             # Recovering a deleted object creates it, so needs add permission (and change permission to save).
             if not self.has_add_permission(request):
                 raise PermissionDenied
@@ -201,10 +207,6 @@ class VersionAdmin(admin.ModelAdmin):
                 raise PermissionDenied
         elif not self.has_view_or_change_permission(request, obj):
             raise PermissionDenied
-
-        # An object which get_queryset() hides can't be changed in the admin, so it can't be reverted either.
-        if obj is not None and self.get_object(request, str(obj.pk)) is None:
-            return self._get_obj_does_not_exist_redirect(request, self.opts, str(version.object_id))
 
         # Determine whether to mute signals based on request method
         if request.method == "POST":
@@ -222,22 +224,15 @@ class VersionAdmin(admin.ModelAdmin):
                 version.revision.revert(delete=True)
                 # Run the normal changeform view.
                 with self.create_revision(request):
-                    if opts.object_id_field == version._model._meta.pk.attname:
-                        obj_pk = version.object_id
-                    else:
-                        obj = get_object_or_404(
-                            version._model._default_manager.using(version.db),
-                            **{opts.object_id_field: version.object_id},
-                        )
-                        obj_pk = str(obj.pk)
                     # changeform_view redirects if get_queryset() hides the reverted (or recovered) object. On
                     # POST that redirect would be taken for a saved form, and the revert would be committed.
-                    if self.get_object(request, obj_pk) is None:
+                    obj = self.get_object(request, version.object_id, opts.object_id_field)
+                    if obj is None:
                         raise RevertError(_("Could not load %(object_repr)s version - not found") % {
                             "object_repr": version.object_id,
                         })
                     response = self.changeform_view(
-                        request, quote(obj_pk), request.path, extra_context
+                        request, quote(str(obj.pk)), request.path, extra_context
                     )
                     # Decide on whether the keep the changes.
                     if request.method == "POST" and response.status_code == 302:

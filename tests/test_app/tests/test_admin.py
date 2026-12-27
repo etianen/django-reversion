@@ -853,10 +853,10 @@ class AdminScopedQuerysetTest(LoginMixin, TestBase):
 
     def testRevertOutsideQueryset(self):
         # Hidden before and after, hidden only now, hidden only in the old version.
-        for first, second in (("hidden", "hidden"), ("open", "hidden"), ("hidden", "open")):
+        for first, second, status_code in (("hidden", "hidden", 404), ("open", "hidden", 404), ("hidden", "open", 302)):
             obj, version = self.createVersions(first, second)
             response = self.client.post(resolve_url("admin:test_app_testmodelparent_revision", obj.pk, version.pk))
-            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.status_code, status_code)
             self.assertNames(obj.pk, ["v2"])
 
     def testRevertInsideQueryset(self):
