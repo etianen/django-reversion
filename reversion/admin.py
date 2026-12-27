@@ -187,14 +187,19 @@ class VersionAdmin(admin.ModelAdmin):
 
         # Check permissions against the object as it currently exists, before reverting. Reverting fires
         # signals on POST, and changeform_view would otherwise only check permissions against the reverted state.
-        # The object is loaded through get_queryset(), so that an object which the admin hides is not found.
+        # The object is loaded with get_object(), as changeform_view does, so that an object which the admin hides
+        # is not found.
         opts = _get_options(version._model)
-        obj = self.get_queryset(request).using(version.db).filter(
-            **{opts.object_id_field: version.object_id}
-        ).first()
+        obj = self.get_object(request, version.object_id, opts.object_id_field)
+        if obj is not None and obj._state.db != version.db:
+            # get_object() read from another database, such as a read replica. The revert happens in version.db,
+            # so get_queryset() has to find the object there too.
+            obj = self.get_queryset(request).using(version.db).filter(
+                **{opts.object_id_field: version.object_id}
+            ).first()
         if obj is None:
-            # An object that exists, but which get_queryset() hides, can't be changed in the admin, so it can't
-            # be reverted either.
+            # An object that exists, but which the admin hides, can't be changed in the admin, so it can't be
+            # reverted either.
             if version._model._default_manager.using(version.db).filter(
                 **{opts.object_id_field: version.object_id}
             ).exists():

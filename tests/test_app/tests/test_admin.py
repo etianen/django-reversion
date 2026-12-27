@@ -828,11 +828,22 @@ class ScopedQuerysetAdmin(VersionAdmin):
         return super().get_queryset(request).exclude(parent_name="hidden")
 
 
+class ScopedObjectAdmin(VersionAdmin):
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj is not None and obj.parent_name == "hidden":
+            return None
+        return obj
+
+
 class AdminScopedQuerysetTest(LoginMixin, TestBase):
+
+    admin_class = ScopedQuerysetAdmin
 
     def setUp(self):
         super().setUp()
-        admin.site.register(TestModelParent, ScopedQuerysetAdmin)
+        admin.site.register(TestModelParent, self.admin_class)
         self.reloadUrls()
 
     def tearDown(self):
@@ -859,6 +870,16 @@ class AdminScopedQuerysetTest(LoginMixin, TestBase):
             self.assertEqual(response.status_code, status_code)
             self.assertNames(obj.pk, ["v2"])
 
+    def testRevertOutsideQuerysetValidForm(self):
+        # Hidden now, but not in the old version, so the reverted object could be saved.
+        obj, version = self.createVersions("open", "hidden")
+        response = self.client.post(resolve_url("admin:test_app_testmodelparent_revision", obj.pk, version.pk), {
+            "name": "saved",
+            "parent_name": "open",
+        })
+        self.assertEqual(response.status_code, 404)
+        self.assertNames(obj.pk, ["v2"])
+
     def testRevertInsideQueryset(self):
         obj, version = self.createVersions("open", "open")
         self.client.post(resolve_url("admin:test_app_testmodelparent_revision", obj.pk, version.pk), {
@@ -877,3 +898,8 @@ class AdminScopedQuerysetTest(LoginMixin, TestBase):
                 "parent_name": parent_name,
             })
             self.assertNames(pk, names)
+
+
+class AdminScopedObjectTest(AdminScopedQuerysetTest):
+
+    admin_class = ScopedObjectAdmin
