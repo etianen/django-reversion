@@ -225,8 +225,8 @@ class CreateRevisionIgnoreDuplicatesTest(TestBase):
             obj.save()
         self.assertSingleRevision((obj,))
 
-    def testIgnoreDuplicatesByFieldName(self):
-        reversion.register(TestModelThrough, ignore_duplicates=["test_model"])
+    def testIgnoreDuplicatesExclude(self):
+        reversion.register(TestModelThrough, ignore_duplicates=True, ignore_duplicates_exclude=["test_model"])
         with reversion.create_revision():
             obj = TestModelThrough.objects.create(
                 test_model=TestModel.objects.create(),
