@@ -36,7 +36,7 @@ _StackFrame = namedtuple("StackFrame", (
 ))
 
 
-_stack = ContextVar("reversion-stack", default=[])
+_stack = ContextVar("reversion-stack", default=())
 
 
 def is_active():
@@ -75,17 +75,19 @@ def _push_frame(manage_manually, using):
             db_versions={using: {}},
             meta=(),
         )
-    _stack.set(_stack.get() + [stack_frame])
+    _stack.set(_stack.get() + (stack_frame,))
 
 
 def _update_frame(**kwargs):
-    _stack.get()[-1] = _current_frame()._replace(**kwargs)
+    # Replace the stack instead of mutating it in place, so that updates
+    # made in a copied context (e.g. a child asyncio task) do not leak
+    # back into the context the copy was taken from.
+    _stack.set(_stack.get()[:-1] + (_current_frame()._replace(**kwargs),))
 
 
 def _pop_frame():
     prev_frame = _current_frame()
-    stack = _stack.get()
-    del stack[-1]
+    _stack.set(_stack.get()[:-1])
     if is_active():
         current_frame = _current_frame()
         db_versions = {

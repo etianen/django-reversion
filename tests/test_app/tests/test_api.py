@@ -1,3 +1,4 @@
+import contextvars
 from datetime import timedelta
 from unittest.mock import MagicMock
 
@@ -260,6 +261,14 @@ class SetCommentTest(TestModelMixin, TestBase):
             reversion.set_comment("comment v1")
             obj = TestModel.objects.create()
         self.assertSingleRevision((obj,), comment="comment v1")
+
+    def testSetCommentInCopiedContextDoesNotLeak(self):
+        # A copied context (as asyncio tasks get) must not mutate the
+        # revision state of the context it was copied from.
+        with reversion.create_revision():
+            reversion.set_comment("outer")
+            contextvars.copy_context().run(reversion.set_comment, "inner")
+            self.assertEqual(reversion.get_comment(), "outer")
 
     def testSetCommentNoBlock(self):
         with self.assertRaises(reversion.RevisionManagementError):
