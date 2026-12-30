@@ -3,6 +3,14 @@
 django-reversion changelog
 ==========================
 
+6.6.0 - 2026-12-30
+------------------
+
+- **Security** (`GHSA-m5r7-gm4w-mfwg <https://github.com/etianen/django-reversion/security/advisories/GHSA-m5r7-gm4w-mfwg>`_): Fixed ``VersionAdmin`` revert and recover ignoring ``get_queryset()`` and ``get_object()``. Staff users could previously revert or recover objects that the admin hides from them. Hidden objects now return a 404, and the "not found" error no longer leaks the hidden object's ``object_repr`` (@HLMLSAMDO, @etianen).
+- Added ``ignore_duplicates_exclude`` to ``reversion.register()``, to leave fields out when checking for duplicate versions (@JohnAdib).
+- Added Georgian translation (@LevXddd).
+
+
 6.5.2 - 2026-11-12
 ------------------
 
