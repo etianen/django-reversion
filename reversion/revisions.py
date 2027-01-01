@@ -107,11 +107,7 @@ def _update_frame(**kwargs):
 def _pop_frame(token):
     prev_frame = _current_frame()
     prev_frame.closed = True
-    try:
-        _frame.reset(token)
-    except ValueError:
-        # The block was entered in a different context, such as an earlier `sync_to_async()` call.
-        _frame.set(prev_frame.parent)
+    _frame.reset(token)
     if is_active():
         current_frame = _current_frame()
         # Merge the versions, as a copied context may have added to the current frame in the meantime.

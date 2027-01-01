@@ -3,7 +3,7 @@ from contextvars import copy_context
 from datetime import timedelta
 from unittest.mock import MagicMock
 
-from asgiref.sync import async_to_sync, sync_to_async
+from asgiref.sync import async_to_sync
 from django.contrib.auth.models import User
 from django.db import models
 from django.db.transaction import get_connection
@@ -188,19 +188,6 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
             context = copy_context()
         self.assertFalse(context.run(reversion.is_active))
         obj = context.run(reversion.create_revision()(TestModel.objects.create))
-        self.assertSingleRevision((obj,))
-
-    def testCreateRevisionExitInDifferentContext(self):
-        async def create():
-            block = reversion.create_revision()
-            await sync_to_async(block.__enter__)()
-            try:
-                return await TestModel.objects.acreate()
-            finally:
-                await sync_to_async(block.__exit__)(None, None, None)
-
-        obj = async_to_sync(create)()
-        self.assertFalse(reversion.is_active())
         self.assertSingleRevision((obj,))
 
 
