@@ -37,7 +37,7 @@ class _StackFrame:
     comment: str
     date_created: datetime
     db_versions: dict
-    meta: tuple
+    meta: list
     closed: bool
 
 
@@ -45,9 +45,16 @@ _frame = ContextVar("reversion-frame")
 
 
 def is_active():
-    # A context copied inside a block still holds that block's frame after it exits.
     frame = _frame.get(None)
-    return frame is not None and not frame.closed
+    if frame is None:
+        return False
+    if not frame.closed:
+        return True
+    # A context copied inside a block still holds that block's frame after it exits.
+    while (frame := frame.parent) is not None:
+        if not frame.closed:
+            raise RevisionManagementError("This context's revision block has exited, but an outer block is active")
+    return False
 
 
 def _current_frame():
@@ -56,18 +63,11 @@ def _current_frame():
     return _frame.get()
 
 
-def _copy_db_versions(db_versions):
-    return {
-        db: versions.copy()
-        for db, versions
-        in db_versions.items()
-    }
-
-
 def _push_frame(manage_manually, using):
     if is_active():
         current_frame = _current_frame()
-        db_versions = _copy_db_versions(current_frame.db_versions)
+        # Share the versions and meta with the outer frame, rather than copying them back on exit.
+        db_versions = {**current_frame.db_versions}
         db_versions.setdefault(using, {})
         stack_frame = replace(
             current_frame,
@@ -83,37 +83,24 @@ def _push_frame(manage_manually, using):
             comment="",
             date_created=timezone.now(),
             db_versions={using: {}},
-            meta=(),
+            meta=[],
             closed=False,
         )
     return _frame.set(stack_frame)
 
 
 def _update_frame(**kwargs):
+    # Update the outer frames too, as nested blocks in other contexts can exit in any order.
     frame = _current_frame()
-    for name, value in kwargs.items():
-        setattr(frame, name, value)
+    while frame is not None:
+        for name, value in kwargs.items():
+            setattr(frame, name, value)
+        frame = frame.parent
 
 
 def _pop_frame(token):
-    prev_frame = _current_frame()
-    prev_frame.closed = True
+    _current_frame().closed = True
     _frame.reset(token)
-    if is_active():
-        current_frame = _current_frame()
-        # Merge the versions, as a copied context may have added to the current frame in the meantime.
-        db_versions = {
-            db: {**versions, **prev_frame.db_versions[db]}
-            for db, versions
-            in current_frame.db_versions.items()
-        }
-        _update_frame(
-            user=prev_frame.user,
-            comment=prev_frame.comment,
-            date_created=prev_frame.date_created,
-            db_versions=db_versions,
-            meta=prev_frame.meta,
-        )
 
 
 def is_manage_manually():
@@ -145,7 +132,7 @@ def get_date_created():
 
 
 def add_meta(model, **values):
-    _update_frame(meta=_current_frame().meta + ((model, values),))
+    _current_frame().meta.append((model, values))
 
 
 def _follow_relations(obj):
@@ -218,9 +205,7 @@ def _add_to_revision(obj, using, model_db, explicit):
         if previous_version and _comparison_fields(previous_version, exclude) == _comparison_fields(version, exclude):
             return
     # Store the version.
-    db_versions = _copy_db_versions(db_versions)
-    db_versions[using][version_key] = version
-    _update_frame(db_versions=db_versions)
+    versions[version_key] = version
     # Follow relations.
     for follow_obj in _follow_relations(obj):
         _add_to_revision(follow_obj, using, model_db, False)
@@ -318,8 +303,10 @@ def _create_revision_context(manage_manually, using, atomic):
                 # Atomic block could be called manually around `create_revision` context manager.
                 # That's why we have to check connection flag instead of `atomic` variable value.
                 return
-            # Only save for a db if that's the last stack frame for that db.
             current_frame = _current_frame()
+            if current_frame.parent is not None and current_frame.parent.closed:
+                raise RevisionManagementError("The outer revision block exited before this block")
+            # Only save for a db if that's the last stack frame for that db.
             if current_frame.parent is None or using not in current_frame.parent.db_versions:
                 _save_revision(
                     versions=current_frame.db_versions[using].values(),

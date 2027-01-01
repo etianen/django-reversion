@@ -176,13 +176,34 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
             obj = context.run(TestModel.objects.create)
         self.assertSingleRevision((obj,))
 
+    def testCreateRevisionCopiedContextNestedUpdate(self):
+        with reversion.create_revision():
+            obj = TestModel.objects.create()
+            context = copy_context()
+            block = reversion.create_revision(atomic=False)
+            context.run(block.__enter__)
+            obj.name = "v2"
+            obj.save()
+            context.run(block.__exit__, None, None, None)
+        self.assertSingleRevision((obj,))
+        self.assertEqual(Version.objects.get_for_object(obj).get().field_dict["name"], "v2")
+
+    def testCreateRevisionCopiedContextNestedAfterBlock(self):
+        block = reversion.create_revision(atomic=False)
+        with reversion.create_revision():
+            context = copy_context()
+            context.run(block.__enter__)
+        with self.assertRaises(reversion.RevisionManagementError) as ex:
+            context.run(block.__exit__, None, None, None)
+        self.assertEqual(str(ex.exception), "The outer revision block exited before this block")
+
     def testCreateRevisionCopiedContextAfterNested(self):
         with reversion.create_revision():
             with reversion.create_revision():
                 context = copy_context()
-            self.assertFalse(context.run(reversion.is_active))
-            with self.assertRaises(reversion.RevisionManagementError):
-                context.run(reversion.set_comment, "comment v1")
+            with self.assertRaises(reversion.RevisionManagementError) as ex:
+                context.run(TestModel.objects.create)
+        self.assertEqual(str(ex.exception), "This context's revision block has exited, but an outer block is active")
 
     def testCreateRevisionCopiedContextAfterBlock(self):
         with reversion.create_revision():
@@ -337,6 +358,16 @@ class SetCommentTest(TestModelMixin, TestBase):
             obj = TestModel.objects.create()
         self.assertSingleRevision((obj,), comment="comment v1")
 
+    def testSetCommentCopiedContextNested(self):
+        with reversion.create_revision():
+            context = copy_context()
+            block = reversion.create_revision(atomic=False)
+            context.run(block.__enter__)
+            reversion.set_comment("comment v1")
+            context.run(block.__exit__, None, None, None)
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), comment="comment v1")
+
     def testSetCommentNoBlock(self):
         with self.assertRaises(reversion.RevisionManagementError):
             reversion.set_comment("comment v1")
@@ -426,6 +457,17 @@ class AddMetaTest(TestModelMixin, TestBase):
             reversion.add_meta(TestMeta, name="meta v1")
             obj = TestModel.objects.create()
         self.assertSingleRevision((obj,), meta_names=("meta v1",))
+
+    def testAddMetaCopiedContextNested(self):
+        with reversion.create_revision():
+            context = copy_context()
+            block = reversion.create_revision(atomic=False)
+            context.run(block.__enter__)
+            reversion.add_meta(TestMeta, name="meta v1")
+            context.run(reversion.add_meta, TestMeta, name="meta v2")
+            context.run(block.__exit__, None, None, None)
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), meta_names=("meta v1", "meta v2"))
 
     def testAddMetaNoBlock(self):
         with self.assertRaises(reversion.RevisionManagementError):
