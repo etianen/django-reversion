@@ -384,6 +384,15 @@ class GetCommentTest(TestBase):
         with reversion.create_revision():
             self.assertEqual(reversion.get_comment(), "")
 
+    def testGetCommentCopiedContextNested(self):
+        with reversion.create_revision():
+            context = copy_context()
+            block = reversion.create_revision(atomic=False)
+            context.run(block.__enter__)
+            reversion.set_comment("comment v1")
+            self.assertEqual(context.run(reversion.get_comment), "comment v1")
+            context.run(block.__exit__, None, None, None)
+
     def testGetCommentNoBlock(self):
         with self.assertRaises(reversion.RevisionManagementError):
             reversion.get_comment()

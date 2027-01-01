@@ -29,15 +29,22 @@ _VersionOptions = namedtuple("VersionOptions", (
 ))
 
 
+# The state of a revision, shared by the outermost block and all of its nested blocks.
+@dataclass(eq=False, kw_only=True, slots=True)
+class _RevisionState:
+    user: Any
+    comment: str
+    date_created: datetime
+    meta: list
+
+
+# The state of a single block.
 @dataclass(eq=False, kw_only=True, slots=True)
 class _StackFrame:
     parent: "_StackFrame | None"
     manage_manually: bool
-    user: Any
-    comment: str
-    date_created: datetime
+    state: _RevisionState
     db_versions: dict
-    meta: list
     closed: bool
 
 
@@ -66,7 +73,7 @@ def _current_frame():
 def _push_frame(manage_manually, using):
     if is_active():
         current_frame = _current_frame()
-        # Share the versions and meta with the outer frame, rather than copying them back on exit.
+        # Share the versions with the outer frame, rather than copying them back on exit.
         db_versions = {**current_frame.db_versions}
         db_versions.setdefault(using, {})
         stack_frame = replace(
@@ -79,23 +86,16 @@ def _push_frame(manage_manually, using):
         stack_frame = _StackFrame(
             parent=None,
             manage_manually=manage_manually,
-            user=None,
-            comment="",
-            date_created=timezone.now(),
+            state=_RevisionState(
+                user=None,
+                comment="",
+                date_created=timezone.now(),
+                meta=[],
+            ),
             db_versions={using: {}},
-            meta=[],
             closed=False,
         )
     return _frame.set(stack_frame)
-
-
-def _update_frame(**kwargs):
-    # Update the outer frames too, as nested blocks in other contexts can exit in any order.
-    frame = _current_frame()
-    while frame is not None:
-        for name, value in kwargs.items():
-            setattr(frame, name, value)
-        frame = frame.parent
 
 
 def _pop_frame(token):
@@ -108,31 +108,31 @@ def is_manage_manually():
 
 
 def set_user(user):
-    _update_frame(user=user)
+    _current_frame().state.user = user
 
 
 def get_user():
-    return _current_frame().user
+    return _current_frame().state.user
 
 
 def set_comment(comment):
-    _update_frame(comment=comment)
+    _current_frame().state.comment = comment
 
 
 def get_comment():
-    return _current_frame().comment
+    return _current_frame().state.comment
 
 
 def set_date_created(date_created):
-    _update_frame(date_created=date_created)
+    _current_frame().state.date_created = date_created
 
 
 def get_date_created():
-    return _current_frame().date_created
+    return _current_frame().state.date_created
 
 
 def add_meta(model, **values):
-    _current_frame().meta.append((model, values))
+    _current_frame().state.meta.append((model, values))
 
 
 def _follow_relations(obj):
@@ -310,10 +310,10 @@ def _create_revision_context(manage_manually, using, atomic):
             if current_frame.parent is None or using not in current_frame.parent.db_versions:
                 _save_revision(
                     versions=current_frame.db_versions[using].values(),
-                    user=current_frame.user,
-                    comment=current_frame.comment,
-                    meta=current_frame.meta,
-                    date_created=current_frame.date_created,
+                    user=current_frame.state.user,
+                    comment=current_frame.state.comment,
+                    meta=current_frame.state.meta,
+                    date_created=current_frame.state.date_created,
                     using=using,
                 )
         finally:
