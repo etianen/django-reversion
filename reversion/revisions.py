@@ -30,7 +30,7 @@ class _StackFrame:
 
     __slots__ = ("parent", "manage_manually", "user", "comment", "date_created", "db_versions", "meta", "closed")
 
-    def __init__(self, parent, manage_manually, user, comment, date_created, db_versions, meta):
+    def __init__(self, *, parent, manage_manually, user, comment, date_created, db_versions, meta):
         self.parent = parent
         self.manage_manually = manage_manually
         self.user = user
