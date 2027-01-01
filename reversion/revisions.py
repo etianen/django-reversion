@@ -1,7 +1,10 @@
 from contextvars import ContextVar
 from collections import namedtuple, defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import wraps
+from typing import Any
 from django.apps import apps
 from django.core import serializers
 from django.core.exceptions import ObjectDoesNotExist
@@ -26,19 +29,16 @@ _VersionOptions = namedtuple("VersionOptions", (
 ))
 
 
+@dataclass(eq=False, kw_only=True, slots=True)
 class _StackFrame:
-
-    __slots__ = ("parent", "manage_manually", "user", "comment", "date_created", "db_versions", "meta", "closed")
-
-    def __init__(self, *, parent, manage_manually, user, comment, date_created, db_versions, meta):
-        self.parent = parent
-        self.manage_manually = manage_manually
-        self.user = user
-        self.comment = comment
-        self.date_created = date_created
-        self.db_versions = db_versions
-        self.meta = meta
-        self.closed = False
+    parent: "_StackFrame | None"
+    manage_manually: bool
+    user: Any
+    comment: str
+    date_created: datetime
+    db_versions: dict
+    meta: tuple
+    closed: bool
 
 
 _frame = ContextVar("reversion-frame")
@@ -69,14 +69,11 @@ def _push_frame(manage_manually, using):
         current_frame = _current_frame()
         db_versions = _copy_db_versions(current_frame.db_versions)
         db_versions.setdefault(using, {})
-        stack_frame = _StackFrame(
+        stack_frame = replace(
+            current_frame,
             parent=current_frame,
             manage_manually=manage_manually,
-            user=current_frame.user,
-            comment=current_frame.comment,
-            date_created=current_frame.date_created,
             db_versions=db_versions,
-            meta=current_frame.meta,
         )
     else:
         stack_frame = _StackFrame(
@@ -87,6 +84,7 @@ def _push_frame(manage_manually, using):
             date_created=timezone.now(),
             db_versions={using: {}},
             meta=(),
+            closed=False,
         )
     return _frame.set(stack_frame)
 
