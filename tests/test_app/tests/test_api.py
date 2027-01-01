@@ -3,7 +3,7 @@ from contextvars import copy_context
 from datetime import timedelta
 from unittest.mock import MagicMock
 
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 from django.contrib.auth.models import User
 from django.db import models
 from django.db.transaction import get_connection
@@ -201,6 +201,7 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
         with reversion.create_revision():
             with reversion.create_revision():
                 context = copy_context()
+            self.assertTrue(context.run(reversion.is_active))
             with self.assertRaises(reversion.RevisionManagementError) as ex:
                 context.run(TestModel.objects.create)
         self.assertEqual(str(ex.exception), "This context's revision block has exited, but an outer block is active")
@@ -210,6 +211,28 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
             context = copy_context()
         self.assertFalse(context.run(reversion.is_active))
         obj = context.run(reversion.create_revision()(TestModel.objects.create))
+        self.assertSingleRevision((obj,))
+
+    def testCreateRevisionNestedAfterBlock(self):
+        block = reversion.create_revision(atomic=False)
+        with self.assertRaises(reversion.RevisionManagementError) as ex:
+            with reversion.create_revision():
+                block.__enter__()
+        self.assertEqual(str(ex.exception), "This revision block is not the current block for this context")
+        with self.assertRaises(reversion.RevisionManagementError) as ex:
+            block.__exit__(None, None, None)
+        self.assertEqual(str(ex.exception), "The outer revision block exited before this block")
+
+    def testCreateRevisionSyncToAsyncEnterExit(self):
+        async def enter_exit():
+            block = reversion.create_revision(atomic=False)
+            await sync_to_async(block.__enter__)()
+            await sync_to_async(block.__exit__)(None, None, None)
+
+        with self.assertRaises(ValueError):
+            with reversion.create_revision():
+                async_to_sync(enter_exit)()
+        obj = reversion.create_revision()(TestModel.objects.create)()
         self.assertSingleRevision((obj,))
 
 
@@ -477,6 +500,17 @@ class AddMetaTest(TestModelMixin, TestBase):
             context.run(block.__exit__, None, None, None)
             obj = TestModel.objects.create()
         self.assertSingleRevision((obj,), meta_names=("meta v1", "meta v2"))
+
+    def testAddMetaPreRevisionCommit(self):
+        def add_meta(**kwargs):
+            reversion.add_meta(TestMeta, name="meta v2")
+
+        reversion.signals.pre_revision_commit.connect(add_meta)
+        self.addCleanup(reversion.signals.pre_revision_commit.disconnect, add_meta)
+        with reversion.create_revision():
+            reversion.add_meta(TestMeta, name="meta v1")
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), meta_names=("meta v1",))
 
     def testAddMetaNoBlock(self):
         with self.assertRaises(reversion.RevisionManagementError):

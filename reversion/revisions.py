@@ -1,7 +1,7 @@
 from contextvars import ContextVar
 from collections import namedtuple, defaultdict
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
 from typing import Any
@@ -53,21 +53,19 @@ _frame = ContextVar("reversion-frame")
 
 def is_active():
     frame = _frame.get(None)
-    if frame is None:
-        return False
-    if not frame.closed:
-        return True
     # A context copied inside a block still holds that block's frame after it exits.
-    while (frame := frame.parent) is not None:
-        if not frame.closed:
-            raise RevisionManagementError("This context's revision block has exited, but an outer block is active")
-    return False
+    while frame is not None and frame.closed:
+        frame = frame.parent
+    return frame is not None
 
 
 def _current_frame():
     if not is_active():
         raise RevisionManagementError("There is no active revision for this thread")
-    return _frame.get()
+    frame = _frame.get()
+    if frame.closed:
+        raise RevisionManagementError("This context's revision block has exited, but an outer block is active")
+    return frame
 
 
 def _push_frame(manage_manually, using):
@@ -76,11 +74,12 @@ def _push_frame(manage_manually, using):
         # Share the versions with the outer frame, rather than copying them back on exit.
         db_versions = {**current_frame.db_versions}
         db_versions.setdefault(using, {})
-        stack_frame = replace(
-            current_frame,
+        stack_frame = _StackFrame(
             parent=current_frame,
             manage_manually=manage_manually,
+            state=current_frame.state,
             db_versions=db_versions,
+            closed=False,
         )
     else:
         stack_frame = _StackFrame(
@@ -95,11 +94,11 @@ def _push_frame(manage_manually, using):
             db_versions={using: {}},
             closed=False,
         )
-    return _frame.set(stack_frame)
+    return stack_frame, _frame.set(stack_frame)
 
 
-def _pop_frame(token):
-    _current_frame().closed = True
+def _pop_frame(stack_frame, token):
+    stack_frame.closed = True
     _frame.reset(token)
 
 
@@ -293,7 +292,7 @@ def _dummy_context():
 def _create_revision_context(manage_manually, using, atomic):
     context = transaction.atomic(using=using) if atomic else _dummy_context()
     with context:
-        token = _push_frame(manage_manually, using)
+        stack_frame, token = _push_frame(manage_manually, using)
         try:
             yield
             if transaction.get_connection(using).in_atomic_block and transaction.get_rollback(using):
@@ -303,21 +302,22 @@ def _create_revision_context(manage_manually, using, atomic):
                 # Atomic block could be called manually around `create_revision` context manager.
                 # That's why we have to check connection flag instead of `atomic` variable value.
                 return
-            current_frame = _current_frame()
-            if current_frame.parent is not None and current_frame.parent.closed:
+            if stack_frame.parent is not None and stack_frame.parent.closed:
                 raise RevisionManagementError("The outer revision block exited before this block")
+            if _frame.get(None) is not stack_frame:
+                raise RevisionManagementError("This revision block is not the current block for this context")
             # Only save for a db if that's the last stack frame for that db.
-            if current_frame.parent is None or using not in current_frame.parent.db_versions:
+            if stack_frame.parent is None or using not in stack_frame.parent.db_versions:
                 _save_revision(
-                    versions=current_frame.db_versions[using].values(),
-                    user=current_frame.state.user,
-                    comment=current_frame.state.comment,
-                    meta=current_frame.state.meta,
-                    date_created=current_frame.state.date_created,
+                    versions=[*stack_frame.db_versions[using].values()],
+                    user=stack_frame.state.user,
+                    comment=stack_frame.state.comment,
+                    meta=tuple(stack_frame.state.meta),
+                    date_created=stack_frame.state.date_created,
                     using=using,
                 )
         finally:
-            _pop_frame(token)
+            _pop_frame(stack_frame, token)
 
 
 def create_revision(manage_manually=False, using=None, atomic=True):
