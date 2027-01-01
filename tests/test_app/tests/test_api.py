@@ -1,6 +1,9 @@
+import asyncio
+from contextvars import copy_context
 from datetime import timedelta
 from unittest.mock import MagicMock
 
+from asgiref.sync import async_to_sync, sync_to_async
 from django.contrib.auth.models import User
 from django.db import models
 from django.db.transaction import get_connection
@@ -127,6 +130,79 @@ class CreateRevisionTest(TestModelMixin, TestBase):
         with reversion.create_revision():
             TestModel.objects.create()
         self.assertEqual(_callback.call_count, 1)
+
+
+class CreateRevisionContextTest(TestModelMixin, TestBase):
+
+    def testCreateRevisionTasks(self):
+        async def create():
+            return await asyncio.gather(TestModel.objects.acreate(), TestModel.objects.acreate())
+
+        with reversion.create_revision():
+            objs = async_to_sync(create)()
+        self.assertSingleRevision(objs)
+
+    def testCreateRevisionTasksNested(self):
+        async def create_nested():
+            with reversion.create_revision(atomic=False):
+                return await TestModel.objects.acreate()
+
+        async def create():
+            return await asyncio.gather(create_nested(), create_nested())
+
+        with reversion.create_revision():
+            objs = async_to_sync(create)()
+        self.assertSingleRevision(objs)
+
+    def testCreateRevisionCopiedContextNestedOverlapping(self):
+        with reversion.create_revision():
+            context_1 = copy_context()
+            context_2 = copy_context()
+            block_1 = reversion.create_revision(atomic=False)
+            block_2 = reversion.create_revision(atomic=False)
+            context_1.run(block_1.__enter__)
+            context_2.run(block_2.__enter__)
+            obj_1 = context_1.run(TestModel.objects.create)
+            obj_2 = context_2.run(TestModel.objects.create)
+            context_2.run(reversion.set_comment, "comment v1")
+            context_2.run(block_2.__exit__, None, None, None)
+            context_1.run(block_1.__exit__, None, None, None)
+        self.assertSingleRevision((obj_1, obj_2), comment="comment v1")
+
+    def testCreateRevisionCopiedContextBeforeNested(self):
+        with reversion.create_revision():
+            context = copy_context()
+            with reversion.create_revision():
+                pass
+            obj = context.run(TestModel.objects.create)
+        self.assertSingleRevision((obj,))
+
+    def testCreateRevisionCopiedContextAfterNested(self):
+        with reversion.create_revision():
+            with reversion.create_revision():
+                context = copy_context()
+            obj = context.run(TestModel.objects.create)
+        self.assertSingleRevision((obj,))
+
+    def testCreateRevisionCopiedContextAfterBlock(self):
+        with reversion.create_revision():
+            context = copy_context()
+        self.assertFalse(context.run(reversion.is_active))
+        obj = context.run(reversion.create_revision()(TestModel.objects.create))
+        self.assertSingleRevision((obj,))
+
+    def testCreateRevisionExitInDifferentContext(self):
+        async def create():
+            block = reversion.create_revision()
+            await sync_to_async(block.__enter__)()
+            try:
+                return await TestModel.objects.acreate()
+            finally:
+                await sync_to_async(block.__exit__)(None, None, None)
+
+        obj = async_to_sync(create)()
+        self.assertFalse(reversion.is_active())
+        self.assertSingleRevision((obj,))
 
 
 class CreateRevisionAtomicTest(TestModelMixin, TestBaseTransaction):
@@ -258,6 +334,19 @@ class SetCommentTest(TestModelMixin, TestBase):
     def testSetComment(self):
         with reversion.create_revision():
             reversion.set_comment("comment v1")
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), comment="comment v1")
+
+    def testSetCommentNested(self):
+        with reversion.create_revision():
+            with reversion.create_revision():
+                reversion.set_comment("comment v1")
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), comment="comment v1")
+
+    def testSetCommentCopiedContext(self):
+        with reversion.create_revision():
+            copy_context().run(reversion.set_comment, "comment v1")
             obj = TestModel.objects.create()
         self.assertSingleRevision((obj,), comment="comment v1")
 

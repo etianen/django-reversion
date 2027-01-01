@@ -26,80 +26,83 @@ _VersionOptions = namedtuple("VersionOptions", (
 ))
 
 
-_StackFrame = namedtuple("StackFrame", (
-    "manage_manually",
-    "user",
-    "comment",
-    "date_created",
-    "db_versions",
-    "meta",
-))
+class _RevisionInfo:
+
+    """The user, comment, date and meta of the revision being created."""
+
+    __slots__ = ("user", "comment", "date_created", "meta")
+
+    def __init__(self, user, comment, date_created, meta):
+        self.user = user
+        self.comment = comment
+        self.date_created = date_created
+        self.meta = meta
 
 
-_stack = ContextVar("reversion-stack", default=[])
+class _StackFrame:
+
+    """
+    The state of a ``create_revision()`` block.
+
+    A frame is shared with every context copied inside its block, such as an asyncio task started there, so whatever
+    the copy does is added to the revision. A nested frame shares its revision info and versions with its parent, so
+    there is nothing to merge when it exits.
+    """
+
+    __slots__ = ("parent", "manage_manually", "db_versions", "revision", "closed")
+
+    def __init__(self, parent, manage_manually, db_versions, revision):
+        self.parent = parent
+        self.manage_manually = manage_manually
+        self.db_versions = db_versions
+        self.revision = revision
+        self.closed = False
+
+
+_frame = ContextVar("reversion-frame")
+
+
+def _open_frame():
+    # A context copied inside a block still holds that block's frame after it exits, so skip any closed frames.
+    frame = _frame.get(None)
+    while frame is not None and frame.closed:
+        frame = frame.parent
+    return frame
 
 
 def is_active():
-    return bool(_stack.get())
+    return _open_frame() is not None
 
 
 def _current_frame():
-    if not is_active():
+    frame = _open_frame()
+    if frame is None:
         raise RevisionManagementError("There is no active revision for this thread")
-    return _stack.get()[-1]
-
-
-def _copy_db_versions(db_versions):
-    return {
-        db: versions.copy()
-        for db, versions
-        in db_versions.items()
-    }
+    return frame
 
 
 def _push_frame(manage_manually, using):
-    if is_active():
-        current_frame = _current_frame()
-        db_versions = _copy_db_versions(current_frame.db_versions)
-        db_versions.setdefault(using, {})
-        stack_frame = current_frame._replace(
-            manage_manually=manage_manually,
-            db_versions=db_versions,
-        )
+    parent = _open_frame()
+    if parent is None:
+        db_versions = {using: {}}
+        revision = _RevisionInfo(user=None, comment="", date_created=timezone.now(), meta=[])
     else:
-        stack_frame = _StackFrame(
-            manage_manually=manage_manually,
-            user=None,
-            comment="",
-            date_created=timezone.now(),
-            db_versions={using: {}},
-            meta=(),
-        )
-    _stack.set(_stack.get() + [stack_frame])
+        # Share the versions for each db with the parent, rather than copying them.
+        db_versions = {**parent.db_versions}
+        db_versions.setdefault(using, {})
+        revision = parent.revision
+    frame = _StackFrame(parent=parent, manage_manually=manage_manually, db_versions=db_versions, revision=revision)
+    return frame, _frame.set(frame)
 
 
-def _update_frame(**kwargs):
-    _stack.get()[-1] = _current_frame()._replace(**kwargs)
-
-
-def _pop_frame():
-    prev_frame = _current_frame()
-    stack = _stack.get()
-    del stack[-1]
-    if is_active():
-        current_frame = _current_frame()
-        db_versions = {
-            db: prev_frame.db_versions[db]
-            for db
-            in current_frame.db_versions.keys()
-        }
-        _update_frame(
-            user=prev_frame.user,
-            comment=prev_frame.comment,
-            date_created=prev_frame.date_created,
-            db_versions=db_versions,
-            meta=prev_frame.meta,
-        )
+def _pop_frame(frame, token):
+    # Any copied context that holds the frame will now skip it.
+    frame.closed = True
+    try:
+        _frame.reset(token)
+    except ValueError:
+        # The block was entered in a different context, such as an earlier `sync_to_async()` call.
+        _frame.set(frame.parent)
 
 
 def is_manage_manually():
@@ -107,31 +110,31 @@ def is_manage_manually():
 
 
 def set_user(user):
-    _update_frame(user=user)
+    _current_frame().revision.user = user
 
 
 def get_user():
-    return _current_frame().user
+    return _current_frame().revision.user
 
 
 def set_comment(comment):
-    _update_frame(comment=comment)
+    _current_frame().revision.comment = comment
 
 
 def get_comment():
-    return _current_frame().comment
+    return _current_frame().revision.comment
 
 
 def set_date_created(date_created):
-    _update_frame(date_created=date_created)
+    _current_frame().revision.date_created = date_created
 
 
 def get_date_created():
-    return _current_frame().date_created
+    return _current_frame().revision.date_created
 
 
 def add_meta(model, **values):
-    _update_frame(meta=_current_frame().meta + ((model, values),))
+    _current_frame().revision.meta.append((model, values))
 
 
 def _follow_relations(obj):
@@ -177,8 +180,7 @@ def _add_to_revision(obj, using, model_db, explicit):
     object_id = force_str(getattr(obj, version_options.object_id_field))
     version_key = (content_type, object_id)
     # If the obj is already in the revision, stop now.
-    db_versions = _current_frame().db_versions
-    versions = db_versions[using]
+    versions = _current_frame().db_versions[using]
     if version_key in versions and not explicit:
         return
     # Get the version data.
@@ -204,9 +206,7 @@ def _add_to_revision(obj, using, model_db, explicit):
         if previous_version and _comparison_fields(previous_version, exclude) == _comparison_fields(version, exclude):
             return
     # Store the version.
-    db_versions = _copy_db_versions(db_versions)
-    db_versions[using][version_key] = version
-    _update_frame(db_versions=db_versions)
+    versions[version_key] = version
     # Follow relations.
     for follow_obj in _follow_relations(obj):
         _add_to_revision(follow_obj, using, model_db, False)
@@ -294,7 +294,7 @@ def _dummy_context():
 def _create_revision_context(manage_manually, using, atomic):
     context = transaction.atomic(using=using) if atomic else _dummy_context()
     with context:
-        _push_frame(manage_manually, using)
+        frame, token = _push_frame(manage_manually, using)
         try:
             yield
             if transaction.get_connection(using).in_atomic_block and transaction.get_rollback(using):
@@ -305,18 +305,19 @@ def _create_revision_context(manage_manually, using, atomic):
                 # That's why we have to check connection flag instead of `atomic` variable value.
                 return
             # Only save for a db if that's the last stack frame for that db.
-            if not any(using in frame.db_versions for frame in _stack.get()[:-1]):
-                current_frame = _current_frame()
+            if frame.parent is None or using not in frame.parent.db_versions:
+                revision = frame.revision
                 _save_revision(
-                    versions=current_frame.db_versions[using].values(),
-                    user=current_frame.user,
-                    comment=current_frame.comment,
-                    meta=current_frame.meta,
-                    date_created=current_frame.date_created,
+                    # Take a snapshot, as a copied context in another thread may still be adding versions.
+                    versions=[*frame.db_versions[using].values()],
+                    user=revision.user,
+                    comment=revision.comment,
+                    meta=revision.meta,
+                    date_created=revision.date_created,
                     using=using,
                 )
         finally:
-            _pop_frame()
+            _pop_frame(frame, token)
 
 
 def create_revision(manage_manually=False, using=None, atomic=True):
