@@ -180,8 +180,9 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
         with reversion.create_revision():
             with reversion.create_revision():
                 context = copy_context()
-            obj = context.run(TestModel.objects.create)
-        self.assertSingleRevision((obj,))
+            self.assertFalse(context.run(reversion.is_active))
+            with self.assertRaises(reversion.RevisionManagementError):
+                context.run(reversion.set_comment, "comment v1")
 
     def testCreateRevisionCopiedContextAfterBlock(self):
         with reversion.create_revision():

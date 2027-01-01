@@ -44,23 +44,16 @@ class _StackFrame:
 _frame = ContextVar("reversion-frame")
 
 
-def _get_frame():
-    # A context copied inside a block still holds that block's frame after it exits, so skip any closed frames.
-    frame = _frame.get(None)
-    while frame is not None and frame.closed:
-        frame = frame.parent
-    return frame
-
-
 def is_active():
-    return _get_frame() is not None
+    # A context copied inside a block still holds that block's frame after it exits.
+    frame = _frame.get(None)
+    return frame is not None and not frame.closed
 
 
 def _current_frame():
-    frame = _get_frame()
-    if frame is None:
+    if not is_active():
         raise RevisionManagementError("There is no active revision for this thread")
-    return frame
+    return _frame.get()
 
 
 def _copy_db_versions(db_versions):
