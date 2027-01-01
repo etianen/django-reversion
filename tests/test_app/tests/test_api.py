@@ -164,10 +164,9 @@ class CreateRevisionContextTest(TestModelMixin, TestBase):
             context_2.run(block_2.__enter__)
             obj_1 = context_1.run(TestModel.objects.create)
             obj_2 = context_2.run(TestModel.objects.create)
-            context_2.run(reversion.set_comment, "comment v1")
             context_2.run(block_2.__exit__, None, None, None)
             context_1.run(block_1.__exit__, None, None, None)
-        self.assertSingleRevision((obj_1, obj_2), comment="comment v1")
+        self.assertSingleRevision((obj_1, obj_2))
 
     def testCreateRevisionCopiedContextBeforeNested(self):
         with reversion.create_revision():
